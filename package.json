@@ -5,7 +5,7 @@
   "main": "index.js",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mudkipme/nodebb-plugin-trophies"
+    "url": "git+https://github.com/52poke/nodebb-plugin-trophies-updated.git"
   },
   "keywords": [
     "nodebb",
@@ -18,15 +18,23 @@
   "author": {
     "name": "toxuin"
   },
-  "license": "BSD-2-Clause",
+  "license": "MIT",
   "bugs": {
-    "url": "https://github.com/mudkipme/nodebb-plugin-trophies/issues"
+    "url": "https://github.com/52poke/nodebb-plugin-trophies-updated/issues"
   },
-  "homepage": "https://github.com/mudkipme/nodebb-plugin-trophies",
+  "homepage": "https://github.com/52poke/nodebb-plugin-trophies-updated#readme",
   "nbbpm": {
     "compatibility": "^4.17.3"
   },
   "engines": {
     "node": ">=22.12"
-  }
+  },
+  "files": [
+    "admin.js",
+    "client.js",
+    "index.js",
+    "plugin.json",
+    "style.scss",
+    "templates"
+  ]
 }
