@@ -1,11 +1,8 @@
 {
   "name": "nodebb-plugin-trophies-updated",
-  "version": "0.0.5",
+  "version": "1.0.0",
   "description": "Trophies for users of NodeBB",
-  "main": "library.js",
-  "scripts": {
-    "test": "no."
-  },
+  "main": "index.js",
   "repository": {
     "type": "git",
     "url": "https://github.com/mudkipme/nodebb-plugin-trophies"
@@ -27,9 +24,9 @@
   },
   "homepage": "https://github.com/mudkipme/nodebb-plugin-trophies",
   "nbbpm": {
-    "compatibility": "^1.0.0"
+    "compatibility": "^4.17.3"
   },
-  "dependencies": {
-    "async": "^3.2.0"
+  "engines": {
+    "node": ">=22.12"
   }
 }

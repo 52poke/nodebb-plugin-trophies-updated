@@ -1,20 +1,31 @@
 {
-	"id": "nodebb-plugin-trophies-updated",
-	"name": "Trophies",
-	"description": "Trophies: award badges on user profile pages. See Readme on how to install.",
-	"url": "https://github.com/mudkipme/nodebb-plugin-trophies",
-	"library": "./index.js",
-	"hooks": [
-		{"hook": "static:app.load", "method": "onLoad"},
-		{"hook": "filter:admin.header.build", "method": "addAdminNavigation"},
-		{"hook": "filter:widgets.getWidgets", "method": "defineWidgets"},
-		{"hook": "filter:widget.render:trophies", "method": "renderTrophiesWidget"}
-	],
-	"staticDirs": {
-		"static": "./static"
-	},
-	"templates": "./static/templates",
-	"less": [
-		"./less/style.less"
-	]
+  "id": "nodebb-plugin-trophies-updated",
+  "hooks": [
+    {
+      "hook": "static:app.load",
+      "method": "init"
+    },
+    {
+      "hook": "filter:admin.header.build",
+      "method": "admin"
+    },
+    {
+      "hook": "filter:widgets.getWidgets",
+      "method": "widgets"
+    },
+    {
+      "hook": "filter:widget.render:trophies",
+      "method": "render"
+    }
+  ],
+  "templates": "templates",
+  "modules": {
+    "../admin/plugins/trophies.js": "admin.js"
+  },
+  "scripts": [
+    "client.js"
+  ],
+  "scss": [
+    "style.scss"
+  ]
 }

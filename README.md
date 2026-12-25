@@ -15,31 +15,7 @@ npm install nodebb-plugin-trophies-updated
 
 from your nodebb install directory.
 
-Plugin uses widget system, but intended to be displayed only on the user profile page. Therefore, you have to have a widget area in your theme, template file `templates/account/profile.tpl` to be more specific, in order display this widget.
-
-For the Persona theme, I had to add following, around line 26:
-
-```html
-<div widget-area="middle" class="text-center">
-  <!-- BEGIN widgets.middle -->
-  {{widgets.middle.html}}
-  <!-- END widgets.middle -->
-</div>
-```
-
-It's also needed to define the widget area in `filter:widgets.getAreas` hook.
-
-```
-{
-  name: "Profile Middle",
-  template: "account/profile.tpl",
-  location: "middle"
-}
-```
-
-You can also take a look at [nodebb-theme-persona-52poke-forums](https://github.com/mudkipme/nodebb-theme-persona-52poke-forums).
-
-Then, you can go to your admin panel and go hog wild.
+On NodeBB 4 with Harmony, place the Trophies widget in the profile area `profile-aboutme-before`. Manage awards under Plugins → Trophies.
 
 ## License
 

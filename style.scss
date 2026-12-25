@@ -1,0 +1,17 @@
+.profile-trophies li {
+	display: grid;
+	justify-items: center;
+	gap: .375rem;
+	font-size: .875rem;
+
+	.fa-trophy {
+		font-size: 2rem;
+		line-height: 3rem;
+	}
+
+	img {
+		width: 3rem;
+		height: 3rem;
+		object-fit: contain;
+	}
+}

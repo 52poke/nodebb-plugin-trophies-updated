@@ -1,320 +1,112 @@
-"use strict";
-var	user = require.main.require('./src/user'),
-	utils = require.main.require('./public/src/utils'),
-	SocketAdmin = require.main.require('./src/socket.io/admin').plugins,
-	db = require.main.require('./src/database'),
-	async = require('async'),
-	app;
+'use strict';
 
-var Trophies = {};
+const db = nodebb.require('./src/database');
+const user = nodebb.require('./src/user');
+const { escapeHTML } = nodebb.require('./src/utils');
 
+async function getTrophies(uid) {
+	const ids = await db.getSetMembers(uid ? `trophy-plugin:user:${uid}` : 'trophy-plugin:trophies');
+	const trophies = await db.getObjects(ids.map(id => `trophy-plugin:trophy:${id}`));
+	return trophies.filter(Boolean).sort((a, b) => a.trophyId - b.trophyId);
+}
 
-// HOOKS
+exports.widgets = async widgets => widgets.concat({ widget: 'trophies', name: 'Trophies', description: '' });
 
-Trophies.onLoad = function(application, callback) {
-	application.router.get('/admin/plugins/trophies', application.middleware.admin.buildHeader, renderAdmin);
-	application.router.get('/api/admin/plugins/trophies', renderAdmin);
-	application.router.get('/api/plugins/trophies/:userslug', renderJSON);
-
-	SocketAdmin.Trophies = {
-		createTrophy: Trophies.createTrophy,
-		deleteTrophy: Trophies.deleteTrophy,
-		awardTrophy: Trophies.awardTrophy,
-		getAllTrophies: Trophies.getAllTrophies
-	};
-
-	app = application.app; // HELLO, MOM
-	callback();
-};
-
-Trophies.addAdminNavigation = function(nav, callback) {
-	nav.plugins.push({
-		"route": "/plugins/trophies",
-		"icon": "fa fa-certificate",
-		"name": "Trophies"
-	});
-
-	callback(null, nav);
-};
-
-Trophies.defineWidgets = function(widgets, callback) {
-		widgets = widgets.concat([
-            {
-                widget: "trophies",
-                name: "Trophies",
-                description: "List of your trophies"
-            }
-		]);
-
-		callback(null, widgets);
-};
-
-Trophies.renderTrophiesWidget = function(widget, callback) {
-	if (!widget || !widget.area || !widget.area.templateData || !widget.area.templateData.userslug) return callback();
-	getTrophiesForUserslug(widget.area.templateData.userslug, function(err, trophies) {
-		if (err) {
-			console.log(err);
-			return;
-		}
-		app.render('widgets/trophies', {trophies: trophies}, function(err, html) {
-			if (err) return callback(err);
-			widget.html = html;
-			callback(null, widget);
-		});
-	});
-};
-
-
-
-
-
-// DO STUFF HERE
-
-Trophies.createTrophy = function(socket, data, callback) {
-	if (!data || !data.hasOwnProperty("name") || data.name == "" || !data.hasOwnProperty("image") || data.image == "") {
-		return callback(new Error("empty-data"));
+exports.render = async (widget) => {
+	const uid = widget.templateData.uid;
+	if (!uid) {
+		return widget;
 	}
+	const trophies = await getTrophies(uid);
+	if (trophies.length) {
+		const items = trophies.map(trophy => (
+			`<li title="${escapeHTML(trophy.description || '')}"><img src="${escapeHTML(trophy.image)}" alt="">` +
+			`<span>${escapeHTML(trophy.name)}</span></li>`
+		));
+		widget.html = `<ul class="profile-trophies list-unstyled d-flex flex-wrap gap-3 justify-content-center">${items.join('')}</ul>`;
+	}
+	return widget;
+};
 
-	db.incrObjectField('global', 'nextTrophyId', function(err, troId) {
-		if (err) return callback(err);
-
-		var trophy = {
-			trophyId: troId,
-			name: data.name,
-			description: data.description,
-			image: data.image
-		};
-
-		async.parallel({
-			troId: function(next) {
-				db.setObject("trophy-plugin:trophy:" + troId, trophy, next(err, troId));
-			},
-			whatever : function(next) {
-				db.setAdd("trophy-plugin:trophies", troId, next(err, troId));
-			},
-			logging: function(next) {
-				logTrophyEvent(socket.uid, "created", troId, -1, next);
-			}
-		}, callback);
-
-	});
-
-}
-
-Trophies.deleteTrophy = function(socket, data, callback) {
-	async.parallel([
-		function(next) {
-			deleteTrophyFromAllUsers(data, next);
-		},
-		function(next) {
-			db.setRemove("trophy-plugin:trophies", data, next);
-		},
-		function(next) {
-			db.delete("trophy-plugin:trophy:" + data, next);
-		},
-		function(next) {
-			logTrophyEvent(socket.uid, "deleted", data, -1, next);
-		}
-	], callback);
-}
-
-Trophies.awardTrophy = function(socket, data, callback) {
-	// SAMPLE DATA: { trophy: 14, user: 'toxuin', steal: true }
-	user.getUidByUserslug(data.user, function(err, uid) {
-		if (err) return callback(err);
-		if (!uid) return callback(new Error("No such user!"));
-		if (!data.trophy) return callback(new Error("Trophy not found!"));
-
-		async.parallel([
-			function(next) {
-				db.setAdd("trophy-plugin:users", uid, next);
-			},
-			function(next) {
-				if (data.steal) {
-					deleteTrophyFromAllUsers(data.trophy, function() {
-						db.setAdd("trophy-plugin:user:" + uid, data.trophy, next);
-					});
-				} else {
-					db.setAdd("trophy-plugin:user:" + uid, data.trophy, next);
-				}
-			},
-			function(next) {
-				logTrophyEvent(socket.uid, "awarded" + (data.steal?" (stealing)":""), data.trophy, uid, next);
-			}
-		], callback);
-	});
-}
-
-Trophies.getAllTrophies = function(socket, data, callback) {
-	getAllTrophies(callback);
-}
-
-
-// PRIVATE METHODS??
-
-function renderAdmin(req, res, next) {
-	async.parallel({
-		trophies: function(callback) { // GET ALL TROPHIES FROM DB
-			getAllTrophies(callback);
-		},
-		logs: function(callback) {
-			parseAllLogs(callback);
-		}
-	}, function(err, result) {
-		res.render('admin/plugins/trophies', result);
-	});
-}
-
-function renderJSON(request, response, callback) {
-	if (!request.params || !request.params.userslug) response.json({error: "No userslug specified"});
-	var userslug = request.params.userslug;
-
-	getTrophiesForUserslug(userslug, function(err, trophies) {
-		if (err) response.json({error: err});
-		else response.json(trophies);
-	});
-}
-
-function getTrophiesForUserslug(userslug, callback) {
-	user.getUidByUserslug(userslug, function(err, uid) {
-		if (err) return callback(err);
-		if (!uid) return callback(new Error("User not found"));
-
-		db.isSetMember("trophy-plugin:users", uid, function(err, result) {
-			if (err) return callback(err);
-			if (!result) return callback(null, []);
-			db.getSetMembers("trophy-plugin:user:" + uid, function(err, result) {
-				if (err) return callback(err);
-				var trophies = [];
-
-				async.each(result, function(item, next) {
-					db.getObject("trophy-plugin:trophy:" + item, function(err, trop) {
-						trophies.push(trop);
-						next();
-					});
-				}, function(err) {
-					if (err) return callback(err);
-					callback(null, trophies);
-				});
-
-			});
-		});
-	});
-}
-
-function getAllTrophies(callback) {
-	db.getSetMembers('trophy-plugin:trophies', function(err, trophyIds) {
-		var trophies = [];
-		async.each(trophyIds, function(trophyId, next) {
-			db.getObject("trophy-plugin:trophy:" + trophyId, function(err, trophy) {
-				trophies.push(trophy);
-				next();
-			});
-		}, function(err) {
-			callback(err, trophies);
-		});
-	});
-}
-
-function deleteTrophyFromAllUsers(trophyId, callback) {
-	db.getSetMembers("trophy-plugin:users", function(err, users) {
-		async.each(users, function(user, nextEach) {
-			db.setRemove("trophy-plugin:user:" + user, trophyId, function() {
-				db.setCount("trophy-plugin:user:" + user, function (err, result) {
-					if (result == 0) {
-						db.setRemove("trophy-plugin:users", user, nextEach);
-					} else nextEach();
-				});
-			});
-		}, callback);
-	});
-}
-
-function logTrophyEvent(fromUserId, action, trophyId, toUserId, callback) {
-	var trophyEvent = {
-		fromUserId: fromUserId,
-		action: action,
-		trophyId: trophyId,
-		toUserId: toUserId
+async function adminData() {
+	const logs = await db.getSortedSetRevRangeWithScores('trophy-plugin:logs', 0, 99);
+	const events = await db.getObjects(logs.map(log => `trophy-plugin:log:${log.value}`));
+	return {
+		trophies: await getTrophies(),
+		events: events.map((event, i) => ({ ...event, when: new Date(logs[i].score).toISOString() })),
 	};
-
-	db.incrObjectField('global', 'nextTrophyLogId', function(err, logId) {
-		if (err) return callback(err);
-		async.parallel([
-			function(next) {
-				db.sortedSetAdd("trophy-plugin:logs", Date.now(), logId, next);
-			},
-			function(next) {
-				db.setObject("trophy-plugin:log:" + logId, trophyEvent, next);
-			}
-		], callback);
-	});
 }
 
-function parseAllLogs(callback) {
-	db.getSortedSetsMembers(['trophy-plugin:logs'], function(err, logIds) {
-		if (err) {
-			console.log(err);
-			return callback(err);
+async function log(fromUserId, action, trophyId, toUserId = -1) {
+	const id = await db.incrObjectField('global', 'nextTrophyLogId');
+	await db.setObject(`trophy-plugin:log:${id}`, { fromUserId, action, trophyId, toUserId });
+	await db.sortedSetAdd('trophy-plugin:logs', Date.now(), id);
+}
+
+async function removeFromAll(id) {
+	const owners = await db.getSetMembers('trophy-plugin:users');
+	await Promise.all(owners.map(async (uid) => {
+		const key = `trophy-plugin:user:${uid}`;
+		await db.setRemove(key, id);
+		if (!await db.setCount(key)) {
+			await db.setRemove('trophy-plugin:users', uid);
 		}
-		var logs = [];
-		logIds[0].reverse(); // DATE ASC DESC
-		async.eachSeries(logIds[0], function(logId, nextEach) {
-			db.getObject("trophy-plugin:log:" + logId, function(err, logObject) {
-				if (err) {
-					console.log(err);
-					return callback(err);
-				}
-
-				var logString = "";
-
-				async.series([
-					function(nextSeries) {
-						user.getUserField(logObject.fromUserId, 'userslug', function(err, slug) {
-							if (err) slug = "id " + logObject.fromUserId;
-							logString += "User <a target=\"_blank\" href=\"/user/" + slug + "/\">" + slug + "</a> " + logObject.action + " trophy ";
-							nextSeries();
-						});
-					},
-					function(nextSeries) {
-						db.isSetMember("trophy-plugin:trophies", logObject.trophyId, function(err, exists) {
-							if (err) exists = false;
-							if (exists) {
-								db.getObjectField("trophy-plugin:trophy:" + logObject.trophyId, "name", function(err, trophyName) {
-									if (err) trophyName = "Unknown Trophy";
-									logString += "\"<b>" + trophyName + "</b>\" (ID " + logObject.trophyId + ")";
-								});
-							} else {
-								logString += "ID " + logObject.trophyId;
-							}
-							nextSeries();
-						});
-					},
-					function(nextSeries) {
-						if (logObject.toUserId <= 0) return nextSeries();
-						user.getUserField(logObject.toUserId, 'userslug', function(err, slug) {
-							if (err) slug = "id " + logObject.toUserId;
-							logString += " to User <a target=\"_blank\" href=\"/user/" + slug + "/\">" + slug + "</a>";
-							nextSeries();
-						});
-					},
-					function(nextSeries) {
-						db.sortedSetScore("trophy-plugin:logs", logId, function(err, timestamp) {
-							if (err) timestamp = "???";
-							logString += " at " + utils.toISOString(timestamp);
-							nextSeries();
-						});
-					}
-				], function(err, result) {
-					logs.push({text: logString});
-					nextEach();
-				});
-
-			});
-		}, function(err) {
-			callback(err, logs);
-		});
-	});
+	}));
 }
 
-module.exports = Trophies;
+exports.init = async ({ router, middleware }) => {
+	const routes = nodebb.require('./src/routes/helpers');
+	routes.setupAdminPageRoute(router, '/admin/plugins/trophies', [], async (req, res) => {
+		res.render('admin/plugins/trophies', await adminData());
+	});
+	router.get('/api/plugins/trophies/:userslug', middleware.canViewUsers, async (req, res, next) => {
+		try {
+			const uid = await user.getUidByUserslug(req.params.userslug);
+			if (!uid) {
+				return res.status(404).json({ error: '[[error:no-user]]' });
+			}
+			res.json(await getTrophies(uid));
+		} catch (err) {
+			next(err);
+		}
+	});
+
+	const admin = nodebb.require('./src/socket.io/admin').plugins;
+	admin.trophies = async (socket, data) => {
+		if (data.action === 'create') {
+			const { name, image, description } = data;
+			if (!name.trim() || !/^(https?:\/\/|\/(?!\/))/.test(image)) {
+				throw new Error('[[error:invalid-data]]');
+			}
+			const trophyId = await db.incrObjectField('global', 'nextTrophyId');
+			await db.setObject(`trophy-plugin:trophy:${trophyId}`, { trophyId, name, image, description });
+			await db.setAdd('trophy-plugin:trophies', trophyId);
+			return await log(socket.uid, 'created', trophyId);
+		}
+		const id = Number(data.trophy);
+		if (!await db.isSetMember('trophy-plugin:trophies', id)) {
+			throw new Error('[[error:invalid-data]]');
+		}
+		if (data.action === 'delete') {
+			await removeFromAll(id);
+			await db.setRemove('trophy-plugin:trophies', id);
+			await db.delete(`trophy-plugin:trophy:${id}`);
+			return await log(socket.uid, 'deleted', id);
+		}
+		const uid = await user.getUidByUserslug(data.user);
+		if (!uid) {
+			throw new Error('[[error:no-user]]');
+		}
+		if (data.steal) {
+			await removeFromAll(id);
+		}
+		await db.setAdd('trophy-plugin:users', uid);
+		await db.setAdd(`trophy-plugin:user:${uid}`, id);
+		await log(socket.uid, data.steal ? 'awarded (stealing)' : 'awarded', id, uid);
+	};
+};
+
+exports.admin = async (header) => {
+	header.plugins.push({ route: '/plugins/trophies', icon: 'fa-trophy', name: 'Trophies' });
+	return header;
+};
